@@ -4,11 +4,12 @@
   const $ = (s, r = d) => r.querySelector(s);
   const $$ = (s, r = d) => [...r.querySelectorAll(s)];
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const ALTO_TOP = 64; // misma altura que --alto-top en styles.css
   d.documentElement.classList.add('js');
   const reduzir = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const celular = matchMedia('(max-width: 760px)').matches;
   const fino = matchMedia('(hover: hover) and (pointer: fine)').matches;
-  const escritorio = () => matchMedia('(min-width: 900px)').matches;
+  const mqEsc = matchMedia('(min-width: 900px)');
 
   /* ── WhatsApp: el HTML ya trae los enlaces completos; esto los sincroniza con config.js ── */
   if (C.whatsapp) $$('[data-wa]').forEach(a => {
@@ -58,16 +59,18 @@
   }), { rootMargin: '0px 0px -8% 0px', threshold: 0.01 });
   $$('.rv, .esc, .eslogan, .split').forEach(el => io.observe(el));
 
-  /* ── Desplazamiento que reproduce el video ── */
+  /* ── Desplazamiento que reproduce el video ──
+     El póster ya está pintado al cargar. Los 160 cuadros solo empiezan a bajar con la primera
+     interacción (o en reposo a los 12 s): así no compiten con la carga inicial de la página. */
   const cine = $('.cine');
   const canvas = cine && $('.cine-canvas', cine);
   const momentos = $$('.momento', cine || d);
   const tcEl = $('[data-tc]');
-  let cineP = 0, cineAtual = 0, cineAlvo = 0;
-  let desenhar = () => {}, quadroAtual = () => 0;
-  if (cine && canvas && C.frames && C.frames.total) {
+  let cineAtual = 0, cineAlvo = 0, arrancado = false;
+  let desenhar = () => {}, prioridad = () => {};
+  const total = C.frames ? C.frames.total : 1;
+  if (cine && canvas && C.frames && total) {
     const ctx = canvas.getContext('2d');
-    const total = C.frames.total;
     const padrao = celular ? C.frames.mobile : C.frames.desktop;
     const src = i => padrao.replace('{n}', String(i + 1).padStart(4, '0'));
     const quadros = new Array(total);
@@ -81,14 +84,6 @@
       img.onload = () => { if (Math.round(cineAtual) === i || desenhado === -1) desenhar(i, true); };
       return (quadros[i] = img);
     };
-    carregar(0);
-    if (!reduzir) {
-      const fila = [];
-      for (const passo of [8, 4, 2, 1]) for (let i = 0; i < total; i += passo) if (!fila.includes(i)) fila.push(i);
-      let k = 0;
-      const lote = () => { for (let n = 0; n < 6 && k < fila.length; n++) carregar(fila[k++]); if (k < fila.length) setTimeout(lote, 40); };
-      lote();
-    }
     const pronto = i => quadros[i] && quadros[i].complete && quadros[i].naturalWidth;
     const maisProximo = i => {
       for (let x = 0; x < total; x++) { if (pronto(i - x)) return i - x; if (pronto(i + x)) return i + x; }
@@ -103,6 +98,22 @@
       ctx.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
       desenhado = j;
     };
+    // los cuadros cercanos al punto actual tienen prioridad
+    prioridad = i => { for (let n = 0; n < 4 && i + n < total; n++) carregar(i + n); };
+
+    const arrancar = () => {
+      if (arrancado || reduzir) return;
+      arrancado = true;
+      ajustar();
+      const fila = [];
+      for (const passo of [8, 4, 2, 1]) for (let i = 0; i < total; i += passo) if (!fila.includes(i)) fila.push(i);
+      let k = 0;
+      const lote = () => { for (let n = 0; n < 6 && k < fila.length; n++) carregar(fila[k++]); if (k < fila.length) setTimeout(lote, 60); };
+      lote();
+    };
+    ['pointerdown', 'pointermove', 'touchstart', 'wheel', 'keydown', 'scroll'].forEach(ev => addEventListener(ev, arrancar, { once: true, passive: true }));
+    setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(arrancar, { timeout: 4000 }) : arrancar()), 12000);
+
     const ajustar = () => {
       const dpr = Math.min(devicePixelRatio || 1, 2);
       canvas.width = Math.round(canvas.clientWidth * dpr);
@@ -111,86 +122,63 @@
       desenhar(Math.round(cineAtual), true);
     };
     addEventListener('resize', ajustar);
-    ajustar();
-    quadroAtual = () => Math.round(cineAtual);
+    // el tamaño del canvas se fija en reposo, sin forzar un layout durante la carga
+    (window.requestIdleCallback || setTimeout)(ajustar, { timeout: 1500 });
   }
 
-  const progressoCine = () => {
-    const r = cine.getBoundingClientRect();
-    return clamp(-r.top / ((cine.offsetHeight - innerHeight) || 1));
-  };
-
-  /* ── Encabezado que cambia de color según la sección, barra de avance, WhatsApp flotante ── */
+  /* ── Elementos que se mueven con el scroll ── */
   const top = $('.top'), wa = $('.wa-flot');
   const temas = $$('[data-tema]');
-  let temaActual = '';
-  const aplicarTema = () => {
-    const y = (parseFloat(getComputedStyle(d.documentElement).getPropertyValue('--alto-top')) || 64) / 2;
-    for (const s of temas) {
-      const r = s.getBoundingClientRect();
-      if (r.top <= y && r.bottom > y) {
-        if (s.dataset.tema !== temaActual) { temaActual = s.dataset.tema; top.dataset.t = temaActual; d.body.dataset.tema = temaActual; }
-        return;
-      }
-    }
-  };
-
-  /* ── Cinta de película: los cuadros se iluminan al avanzar ── */
   const escenas = $('.s-escenas');
   const cuadros = $$('.cuadro');
-  const ioCuadros = new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle('activo', e.isIntersecting)), { rootMargin: '-30% 0px -30% 0px' });
-  if (!escritorio() || reduzir) cuadros.forEach(c => ioCuadros.observe(c));
-  const moverCinta = () => {
-    if (!escenas || !escritorio() || reduzir) return;
-    const r = escenas.getBoundingClientRect();
-    const p = clamp((innerHeight * 0.8 - r.top) / (r.height * 0.75));
-    const i = Math.min(cuadros.length - 1, Math.floor(p * cuadros.length));
-    cuadros.forEach((c, k) => c.classList.toggle('activo', k <= i));
-  };
-
-  /* ── Línea de tiempo de "Cómo trabajamos" ── */
   const pasos = $('.pasos');
   const lis = pasos ? $$('li', pasos) : [];
-  const moverPasos = () => {
-    if (!pasos) return;
-    const r = pasos.getBoundingClientRect();
-    const linea = innerHeight * 0.68;
-    pasos.style.setProperty('--fill', clamp((linea - r.top - 44) / ((r.height - 88) || 1)).toFixed(3));
-    lis.forEach(li => li.classList.toggle('act', li.getBoundingClientRect().top + 30 < linea || reduzir));
-  };
+  const artes = reduzir ? [] : $$('.s-pasos .arte, .nos-arte .arte');
 
-  /* ── Pantallas de celular que se recorren con el scroll + parallax suave ── */
+  const ioCuadros = new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle('activo', e.isIntersecting)), { rootMargin: '-30% 0px -30% 0px' });
+  if (!mqEsc.matches || reduzir) cuadros.forEach(c => ioCuadros.observe(c));
+
   const vivas = new Set();
   if (!reduzir) {
     const ioP = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? vivas.add(e.target) : vivas.delete(e.target)));
     $$('main .recorrido').forEach(img => ioP.observe(img.parentElement));
   }
-  const moverPantallas = () => vivas.forEach(box => {
-    const img = $('.recorrido', box), r = box.getBoundingClientRect();
-    const p = clamp((innerHeight - r.top) / (innerHeight + r.height));
-    img.style.transform = `translate3d(0,${-p * (img.offsetHeight - box.offsetHeight)}px,0)`;
-  });
-  const artes = reduzir ? [] : $$('.s-pasos .arte, .nos-arte .arte');
-  const moverArtes = () => artes.forEach(a => {
-    const r = a.parentElement.getBoundingClientRect();
-    if (r.bottom < -100 || r.top > innerHeight + 100) return;
-    a.style.setProperty('--py', ((r.top + r.height / 2 - innerHeight / 2) / innerHeight * -48).toFixed(1) + 'px');
-  });
 
-  /* ── Bucle de scroll: un solo requestAnimationFrame ── */
-  let pend = false, lastY = scrollY, vel = 0;
+  /* Las posiciones se miden una vez (y al cambiar el tamaño de la página) y se guardan:
+     durante el scroll no se lee el layout, solo se escribe. */
+  let M = null, pend = false, lastY = scrollY, vel = 0, lastSp = -1, temaActual = '';
+  const abs = (el, sy) => { const r = el.getBoundingClientRect(); return { t: r.top + sy, h: r.height }; };
+  const medir = () => {
+    const sy = scrollY;
+    M = {
+      doc: d.documentElement.scrollHeight,
+      cine: cine ? abs(cine, sy) : null,
+      temas: temas.map(el => ({ ...abs(el, sy), tema: el.dataset.tema })),
+      escenas: escenas ? abs(escenas, sy) : null,
+      pasos: pasos ? abs(pasos, sy) : null,
+      lis: lis.map(li => abs(li, sy).t),
+      pantallas: $$('main .recorrido').map(img => { const box = img.parentElement; return { box, img, ...abs(box, sy), max: Math.max(0, img.offsetHeight - box.offsetHeight) }; }),
+      artes: artes.map(a => ({ a, ...abs(a.parentElement, sy) })),
+    };
+  };
   const pedir = () => { if (!pend) { pend = true; requestAnimationFrame(cuadro); } };
+  const invalidar = () => { M = null; pedir(); };
+
   function cuadro() {
     pend = false;
-    vel = scrollY - lastY; lastY = scrollY;
-    // cine
-    if (cine) {
-      cineP = progressoCine();
-      cineAlvo = cineP * ((C.frames ? C.frames.total : 1) - 1);
+    if (!M) medir();
+    const sy = scrollY, vh = innerHeight;
+    vel = sy - lastY; lastY = sy;
+
+    // portada: el scroll reproduce el video
+    if (M.cine) {
+      const p = clamp((sy - M.cine.t) / ((M.cine.h - vh) || 1));
+      cineAlvo = p * (total - 1);
       cineAtual += reduzir ? cineAlvo - cineAtual : (cineAlvo - cineAtual) * 0.18;
       if (Math.abs(cineAlvo - cineAtual) < 0.05) cineAtual = cineAlvo;
+      if (arrancado) prioridad(Math.round(cineAlvo));
       desenhar(Math.round(cineAtual));
-      const pp = cineAtual / ((C.frames ? C.frames.total : 1) - 1 || 1);
+      const pp = cineAtual / ((total - 1) || 1);
       if (!reduzir) momentos.forEach(m => {
         const de = parseFloat(m.dataset.de || 0), ate = parseFloat(m.dataset.ate || 1);
         m.classList.toggle('ativo', pp >= de && (pp < ate || (ate >= 1 && pp >= 1)));
@@ -198,26 +186,65 @@
       cine.classList.toggle('andou', pp > 0.02);
       if (tcEl) tcEl.textContent = '00:0' + Math.min(8, Math.floor(pp * 8));
       if (Math.abs(cineAlvo - cineAtual) > 0.05) pedir();
+      if (wa) wa.classList.toggle('vis', M.cine.t + M.cine.h - sy - vh < 120);
     }
-    top.style.setProperty('--sp', clamp(scrollY / ((d.documentElement.scrollHeight - innerHeight) || 1)).toFixed(4));
-    aplicarTema();
-    if (wa && cine) wa.classList.toggle('vis', cine.getBoundingClientRect().bottom - innerHeight < 120);
-    moverCinta(); moverPasos(); moverPantallas(); moverArtes();
+
+    // barra de avance y color del encabezado
+    const sp = clamp(sy / ((M.doc - vh) || 1));
+    if (Math.abs(sp - lastSp) > 0.001) { lastSp = sp; top.style.setProperty('--sp', sp.toFixed(4)); }
+    const y = sy + ALTO_TOP / 2;
+    for (const s of M.temas) {
+      if (s.t <= y && y < s.t + s.h) {
+        if (s.tema !== temaActual) { temaActual = s.tema; top.dataset.t = temaActual; d.body.dataset.tema = temaActual; }
+        break;
+      }
+    }
+
+    // cinta de película: los cuadros se iluminan al avanzar (escritorio)
+    if (M.escenas && mqEsc.matches && !reduzir) {
+      const p = clamp((vh * 0.8 - (M.escenas.t - sy)) / (M.escenas.h * 0.75));
+      const i = Math.min(cuadros.length - 1, Math.floor(p * cuadros.length));
+      cuadros.forEach((c, k) => c.classList.toggle('activo', k <= i));
+    }
+
+    // línea de tiempo de "Cómo trabajamos"
+    if (M.pasos) {
+      const linea = vh * 0.68, t = M.pasos.t - sy;
+      pasos.style.setProperty('--fill', clamp((linea - t - 44) / ((M.pasos.h - 88) || 1)).toFixed(3));
+      lis.forEach((li, k) => li.classList.toggle('act', reduzir || M.lis[k] - sy + 30 < linea));
+    }
+
+    // pantallas de celular que se recorren + parallax suave
+    if (!reduzir) {
+      for (const s of M.pantallas) {
+        if (!vivas.has(s.box)) continue;
+        const p = clamp((vh - (s.t - sy)) / (vh + s.h));
+        s.img.style.transform = `translate3d(0,${(-p * s.max).toFixed(1)}px,0)`;
+      }
+      for (const s of M.artes) {
+        const t = s.t - sy;
+        if (t + s.h < -100 || t > vh + 100) continue;
+        s.a.style.setProperty('--py', ((t + s.h / 2 - vh / 2) / vh * -48).toFixed(1) + 'px');
+      }
+    }
   }
   addEventListener('scroll', pedir, { passive: true });
-  addEventListener('resize', pedir);
+  addEventListener('resize', invalidar);
+  addEventListener('load', invalidar);
+  $$('main>section').forEach(s => s.addEventListener('contentvisibilityautostatechange', invalidar));
+  if (d.fonts && d.fonts.ready) d.fonts.ready.then(invalidar);
+  if ('ResizeObserver' in window) new ResizeObserver(invalidar).observe(d.body);
   pedir();
 
   /* ── Franja de palabras: corre sola y se acelera con el scroll ── */
   const franja = $('.franja-in');
   if (franja && !reduzir) {
-    let x = 0, visible = false, suave = 0;
-    new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) loop(); }).observe(franja.parentElement);
+    let x = 0, visible = false, suave = 0, mitad = 0;
+    new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) { mitad = franja.scrollWidth / 2; loop(); } }).observe(franja.parentElement);
     const loop = () => {
       if (!visible) return;
       suave += (vel - suave) * 0.1;
       x -= 0.7 + Math.abs(suave) * 0.5 * (suave < 0 ? -1 : 1);
-      const mitad = franja.scrollWidth / 2;
       x = ((x % mitad) + mitad) % mitad - mitad;
       franja.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`;
       requestAnimationFrame(loop);
@@ -229,8 +256,8 @@
   if (comp) {
     const rango = $('input', comp);
     const poner = v => comp.style.setProperty('--p', v);
-    rango.addEventListener('input', () => { tocado = true; poner(rango.value); });
     let tocado = false;
+    rango.addEventListener('input', () => { tocado = true; poner(rango.value); });
     if (!reduzir) {
       const ioC = new IntersectionObserver(([e]) => {
         if (!e.isIntersecting) return;
@@ -258,11 +285,11 @@
       $('#' + t.getAttribute('aria-controls')).hidden = !on;
     });
     tabs.forEach((t, i) => {
-      t.addEventListener('click', () => { elegir(t); pedir(); });
+      t.addEventListener('click', () => { elegir(t); invalidar(); });
       t.addEventListener('keydown', e => {
         if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
         const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
-        elegir(n); n.focus(); pedir();
+        elegir(n); n.focus(); invalidar();
       });
     });
   });

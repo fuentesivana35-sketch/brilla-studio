@@ -18,4 +18,4 @@ Abre http://localhost:4173 (no abras `index.html` con doble clic: los cuadros ne
 
 ## Publicarlo
 
-Es una carpeta estática: sirve en Vercel, Netlify o GitHub Pages sin paso de compilación. El sitio lleva `noindex` en `index.html`; quítalo al publicar la versión definitiva.
+Es una carpeta estática: sirve en Vercel, Netlify o GitHub Pages sin paso de compilación. El sitio ya es indexable (sin `noindex`); si quieres ocultarlo de buscadores mientras lo revisas, añade `<meta name="robots" content="noindex">` en `fonte/index.src.html` y vuelve a compilar.
