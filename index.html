@@ -87,8 +87,8 @@ p{margin:0 0 1.1em;max-width:62ch}
 .cine-palco{position:sticky;top:0;height:100svh;overflow:hidden}
 .cine-poster,.cine-canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .cine-tinte{position:absolute;inset:0;background:rgba(34,23,18,.5)}
-.momento{position:absolute;inset:var(--alto-top) 0 0;display:flex;align-items:center;padding:0 var(--pad);opacity:0;visibility:hidden;transform:translateY(26px);transition:opacity .6s var(--ease),transform .6s var(--ease),visibility 0s .6s;pointer-events:none;z-index:3}
-.momento.ativo{opacity:1;visibility:visible;transform:none;pointer-events:auto;transition-delay:0s}
+.momento{position:absolute;inset:var(--alto-top) 0 0;display:flex;align-items:center;padding:0 var(--pad);opacity:0;visibility:hidden;transform:translateY(26px);transition:opacity .6s var(--ease),transform .6s var(--ease),visibility 0s .6s,content-visibility 0s .6s allow-discrete;pointer-events:none;z-index:3;content-visibility:hidden}
+.momento.ativo{opacity:1;visibility:visible;transform:none;pointer-events:auto;transition-delay:0s;content-visibility:visible}
 .momento-in{width:100%;max-width:var(--col);margin:0 auto;display:flex;gap:clamp(24px,4vw,64px);align-items:center}
 .m-der .momento-in{justify-content:flex-end}
 .caja{color:var(--claro);width:min(100%,600px);text-shadow:0 2px 26px rgba(34,23,18,.6),0 0 2px rgba(34,23,18,.35)}
@@ -337,7 +337,7 @@ p{margin:0 0 1.1em;max-width:62ch}
 *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 .cine{height:auto}
 .cine-palco{position:relative;height:auto;min-height:100svh;padding:calc(var(--alto-top) + 32px) 0 72px;display:flex;flex-direction:column;justify-content:center;gap:18px}
-.momento{position:relative;inset:auto;opacity:1;visibility:visible;transform:none;pointer-events:auto}
+.momento{position:relative;inset:auto;opacity:1;visibility:visible;transform:none;pointer-events:auto;content-visibility:visible}
 .hud{display:none}
 .js .rv,.js .esc li,.js .split .w>span,.js .eslogan .ch{opacity:1;transform:none}
 .pasos li{opacity:1}

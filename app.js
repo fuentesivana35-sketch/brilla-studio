@@ -147,6 +147,15 @@
      durante el scroll no se lee el layout, solo se escribe. */
   let M = null, pend = false, listo = false, lastY = scrollY, vel = 0, lastSp = -1, temaActual = '';
   const abs = (el, sy) => { const r = el.getBoundingClientRect(); return { t: r.top + sy, h: r.height }; };
+  /* Leer la geometría de algo que está dentro de una sección con render diferido obliga al navegador a
+     maquetar toda esa sección. Por eso lo de adentro solo se mide cuando la sección ya se está mostrando
+     (lo avisa contentvisibilityautostatechange); mientras tanto se conserva la última medida. */
+  const abiertas = new WeakSet(), memo = new Map();
+  const dentro = (el, f) => {
+    const sec = el.closest('main>section');
+    if (!sec || abiertas.has(sec)) memo.set(el, f());
+    return memo.get(el);
+  };
   const medir = () => {
     const sy = scrollY;
     M = {
@@ -155,9 +164,13 @@
       temas: temas.map(el => ({ ...abs(el, sy), tema: el.dataset.tema })),
       escenas: escenas ? abs(escenas, sy) : null,
       pasos: pasos ? abs(pasos, sy) : null,
-      lis: lis.map(li => abs(li, sy).t),
-      pantallas: $$('main .recorrido').map(img => { const box = img.parentElement; return { box, img, ...abs(box, sy), max: Math.max(0, img.offsetHeight - box.offsetHeight) }; }),
-      artes: artes.map(a => ({ a, ...abs(a.parentElement, sy) })),
+      lis: lis.map(li => { const m = dentro(li, () => abs(li, sy).t); return m === undefined ? Infinity : m; }),
+      pantallas: $$('main .recorrido').map(img => {
+        const box = img.parentElement;
+        const m = dentro(img, () => ({ ...abs(box, sy), max: Math.max(0, img.offsetHeight - box.offsetHeight) }));
+        return m ? { box, img, ...m } : null;
+      }).filter(Boolean),
+      artes: artes.map(a => { const m = dentro(a, () => abs(a.parentElement, sy)); return m ? { a, ...m } : null; }).filter(Boolean),
     };
   };
   const pedir = () => { if (listo && !pend) { pend = true; requestAnimationFrame(cuadro); } };
@@ -229,7 +242,7 @@
   }
   addEventListener('scroll', pedir, { passive: true });
   addEventListener('resize', invalidar);
-  $$('main>section').forEach(s => s.addEventListener('contentvisibilityautostatechange', invalidar));
+  $$('main>section').forEach(s => s.addEventListener('contentvisibilityautostatechange', e => { if (e.skipped) abiertas.delete(s); else abiertas.add(s); invalidar(); }));
   /* No se mide nada hasta que las fuentes estén listas: medir antes obliga al navegador a calcular
      toda la página con la tipografía de reserva y otra vez con la definitiva. */
   const arrancarMedidas = () => {
