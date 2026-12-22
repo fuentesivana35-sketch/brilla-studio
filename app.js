@@ -67,7 +67,7 @@
   const momentos = $$('.momento', cine || d);
   const tcEl = $('[data-tc]');
   let cineAtual = 0, cineAlvo = 0, arrancado = false;
-  let desenhar = () => {}, prioridad = () => {};
+  let desenhar = () => {}, prioridad = () => {}, ajustarCanvas = () => {};
   const total = C.frames ? C.frames.total : 1;
   if (cine && canvas && C.frames && total) {
     const ctx = canvas.getContext('2d');
@@ -104,7 +104,7 @@
     const arrancar = () => {
       if (arrancado || reduzir) return;
       arrancado = true;
-      ajustar();
+      if (listo) ajustar();
       const fila = [];
       for (const passo of [8, 4, 2, 1]) for (let i = 0; i < total; i += passo) if (!fila.includes(i)) fila.push(i);
       let k = 0;
@@ -122,8 +122,7 @@
       desenhar(Math.round(cineAtual), true);
     };
     addEventListener('resize', ajustar);
-    // el tamaño del canvas se fija en reposo, sin forzar un layout durante la carga
-    (window.requestIdleCallback || setTimeout)(ajustar, { timeout: 1500 });
+    ajustarCanvas = ajustar;
   }
 
   /* ── Elementos que se mueven con el scroll ── */
@@ -146,7 +145,7 @@
 
   /* Las posiciones se miden una vez (y al cambiar el tamaño de la página) y se guardan:
      durante el scroll no se lee el layout, solo se escribe. */
-  let M = null, pend = false, lastY = scrollY, vel = 0, lastSp = -1, temaActual = '';
+  let M = null, pend = false, listo = false, lastY = scrollY, vel = 0, lastSp = -1, temaActual = '';
   const abs = (el, sy) => { const r = el.getBoundingClientRect(); return { t: r.top + sy, h: r.height }; };
   const medir = () => {
     const sy = scrollY;
@@ -161,7 +160,7 @@
       artes: artes.map(a => ({ a, ...abs(a.parentElement, sy) })),
     };
   };
-  const pedir = () => { if (!pend) { pend = true; requestAnimationFrame(cuadro); } };
+  const pedir = () => { if (listo && !pend) { pend = true; requestAnimationFrame(cuadro); } };
   const invalidar = () => { M = null; pedir(); };
 
   function cuadro() {
@@ -230,11 +229,21 @@
   }
   addEventListener('scroll', pedir, { passive: true });
   addEventListener('resize', invalidar);
-  addEventListener('load', invalidar);
   $$('main>section').forEach(s => s.addEventListener('contentvisibilityautostatechange', invalidar));
-  if (d.fonts && d.fonts.ready) d.fonts.ready.then(invalidar);
-  if ('ResizeObserver' in window) new ResizeObserver(invalidar).observe(d.body);
-  pedir();
+  /* No se mide nada hasta que las fuentes estén listas: medir antes obliga al navegador a calcular
+     toda la página con la tipografía de reserva y otra vez con la definitiva. */
+  const arrancarMedidas = () => {
+    if (listo) return;
+    listo = true;
+    if ('ResizeObserver' in window) {
+      let primera = true;
+      new ResizeObserver(() => { if (primera) { primera = false; return; } invalidar(); }).observe(d.body);
+    }
+    ajustarCanvas();
+    pedir();
+  };
+  if (d.fonts && d.fonts.ready) { d.fonts.ready.then(() => requestAnimationFrame(arrancarMedidas)); setTimeout(arrancarMedidas, 2500); }
+  else arrancarMedidas();
 
   /* ── Franja de palabras: corre sola y se acelera con el scroll ── */
   const franja = $('.franja-in');
