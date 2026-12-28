@@ -4,7 +4,10 @@ Sitio estático (HTML, CSS y JavaScript, sin dependencias). El scroll reproduce 
 
 - `index.html` · estructura y textos
 - `styles.css` · estilos (paleta y tipografías del manual de identidad 2026)
-- `app.js` · animaciones e interacciones
+- `app.js` · base: portada, pestañas, enlaces de WhatsApp
+- `escenas.js` · animaciones añadidas (apertura, bola de demos, cierre, etc.); la página funciona sin él
+- `video/` · un video mudo y su póster por demo, para computadora (`-d`) y celular (`-m`)
+- `img/` · capturas, recorridos y miniaturas de las demos
 - `config.js` · WhatsApp, fecha de cierre del precio de lanzamiento y mensajes por botón
 - `assets/frames/` · cuadros del video de portada (escritorio y celular)
 

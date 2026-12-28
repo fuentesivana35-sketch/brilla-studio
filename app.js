@@ -17,6 +17,10 @@
     if (msg) a.href = 'https://wa.me/' + C.whatsapp + '?text=' + encodeURIComponent(msg);
   });
 
+  /* ── Enlaces internos: antes de saltar se calculan todas las secciones, para caer en el lugar exacto ── */
+  d.addEventListener('click', e => { if (e.target.closest('a[href^="#"]')) d.documentElement.classList.add('abiertas'); }, true);
+  if (location.hash) d.documentElement.classList.add('abiertas');
+
   /* ── Fecha de cierre del precio de lanzamiento + cuenta regresiva real ── */
   (() => {
     const aviso = $('[data-aviso-fecha]'), chip = $('[data-dias]');
@@ -95,7 +99,9 @@
       const img = quadros[j], cw = canvas.width, ch = canvas.height;
       const esc = Math.max(cw / img.naturalWidth, ch / img.naturalHeight);
       const w = img.naturalWidth * esc, h = img.naturalHeight * esc;
-      ctx.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
+      const z = cine.zoom; // acercamiento a la libreta (lo calcula escenas.js, en fracciones del lienzo)
+      if (z) { const x0 = (cw - w) / 2, y0 = (ch - h) / 2; ctx.drawImage(img, x0 + z.x * cw, y0 + z.y * ch, w * z.s, h * z.s); }
+      else ctx.drawImage(img, (cw - w) / 2, (ch - h) / 2, w, h);
       desenhado = j;
     };
     // los cuadros cercanos al punto actual tienen prioridad
@@ -122,6 +128,7 @@
       desenhar(Math.round(cineAtual), true);
     };
     addEventListener('resize', ajustar);
+    cine.addEventListener('brilla:zoom', () => desenhar(Math.round(cineAtual), true));
     ajustarCanvas = ajustar;
   }
 
@@ -134,7 +141,7 @@
   const lis = pasos ? $$('li', pasos) : [];
   const artes = reduzir ? [] : $$('.s-pasos .arte, .nos-arte .arte');
 
-  const ioCuadros = new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle('activo', e.isIntersecting)), { rootMargin: '-30% 0px -30% 0px' });
+  const ioCuadros = new IntersectionObserver(es => es.forEach(e => { if (!d.documentElement.classList.contains('anim')) e.target.classList.toggle('activo', e.isIntersecting); }), { rootMargin: '-30% 0px -30% 0px' });
   if (!mqEsc.matches || reduzir) cuadros.forEach(c => ioCuadros.observe(c));
 
   const vivas = new Set();
@@ -184,7 +191,7 @@
 
     // portada: el scroll reproduce el video
     if (M.cine) {
-      const p = clamp((sy - M.cine.t) / ((M.cine.h - vh) || 1));
+      const p = clamp((sy - M.cine.t) / ((M.cine.h - vh) || 1) / (+cine.dataset.fin || 1));
       cineAlvo = p * (total - 1);
       cineAtual += reduzir ? cineAlvo - cineAtual : (cineAlvo - cineAtual) * 0.18;
       if (Math.abs(cineAlvo - cineAtual) < 0.05) cineAtual = cineAlvo;
@@ -198,7 +205,7 @@
       cine.classList.toggle('andou', pp > 0.02);
       if (tcEl) tcEl.textContent = '00:0' + Math.min(8, Math.floor(pp * 8));
       if (Math.abs(cineAlvo - cineAtual) > 0.05) pedir();
-      if (wa) wa.classList.toggle('vis', M.cine.t + M.cine.h - sy - vh < 120);
+      if (wa) { const ver = M.cine.t + M.cine.h - sy - vh < 120; wa.classList.toggle('vis', ver); top.classList.toggle('con-wa', ver); }
     }
 
     // barra de avance y color del encabezado
@@ -213,7 +220,7 @@
     }
 
     // cinta de película: los cuadros se iluminan al avanzar (escritorio)
-    if (M.escenas && mqEsc.matches && !reduzir) {
+    if (M.escenas && mqEsc.matches && !reduzir && !d.documentElement.classList.contains('anim')) {
       const p = clamp((vh * 0.8 - (M.escenas.t - sy)) / (M.escenas.h * 0.75));
       const i = Math.min(cuadros.length - 1, Math.floor(p * cuadros.length));
       cuadros.forEach((c, k) => c.classList.toggle('activo', k <= i));
@@ -300,38 +307,43 @@
   /* ── Pestañas (cada grupo es independiente): demostraciones y sitio web / landing ── */
   $$('[role=tablist]').forEach(lista => {
     const tabs = $$('[role=tab]', lista);
-    const elegir = tab => tabs.forEach(t => {
-      const on = t === tab;
-      t.setAttribute('aria-selected', on);
-      t.tabIndex = on ? 0 : -1;
-      $('#' + t.getAttribute('aria-controls')).hidden = !on;
-    });
+    const elegir = (tab, origen) => {
+      tabs.forEach(t => {
+        const on = t === tab;
+        t.setAttribute('aria-selected', on);
+        t.tabIndex = on ? 0 : -1;
+        $('#' + t.getAttribute('aria-controls')).hidden = !on;
+      });
+      if (origen) d.dispatchEvent(new CustomEvent('brilla:demo', { detail: { clave: tab.dataset.demo, origen } }));
+    };
+    /* sin JavaScript se ven todos los paneles; con él, solo el elegido */
+    elegir(tabs.find(t => t.getAttribute('aria-selected') === 'true') || tabs[0]);
+    lista.elegir = elegir;
     tabs.forEach((t, i) => {
-      t.addEventListener('click', () => { elegir(t); invalidar(); });
+      t.addEventListener('click', () => { elegir(t, 'lista'); invalidar(); });
       t.addEventListener('keydown', e => {
         if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
         const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
-        elegir(n); n.focus(); invalidar();
+        elegir(n, 'lista'); n.focus(); invalidar();
       });
     });
   });
 
-  /* ── Precio que se cuenta al aparecer ── */
-  const cuenta = $('[data-cuenta]');
-  if (cuenta && !reduzir) {
-    const fin = +cuenta.dataset.cuenta;
-    const ioN = new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting) return;
-      ioN.disconnect();
-      const t0 = performance.now();
-      const paso = t => {
-        const k = clamp((t - t0) / 1400), v = Math.round(fin * (1 - Math.pow(1 - k, 3)));
-        cuenta.textContent = v.toLocaleString('en-US');
-        if (k < 1) requestAnimationFrame(paso);
-      };
-      requestAnimationFrame(paso);
-    }, { threshold: 0.8 });
-    ioN.observe(cuenta);
+  /* flechas del selector y nichos: eligen la demostración sin mover el foco de lugar */
+  const listaDemos = $('.tabs-demo');
+  if (listaDemos) {
+    const tabs = $$('[role=tab]', listaDemos);
+    const actual = () => tabs.findIndex(t => t.getAttribute('aria-selected') === 'true');
+    $$('.selector .flecha').forEach(f => f.addEventListener('click', () => {
+      listaDemos.elegir(tabs[(actual() + +f.dataset.paso + tabs.length) % tabs.length], 'flecha'); invalidar();
+    }));
+    $$('.chips [data-ir]').forEach(b => b.addEventListener('click', () => {
+      const t = tabs.find(x => x.dataset.demo === b.dataset.ir);
+      if (!t) return;
+      listaDemos.elegir(t, 'nicho'); invalidar();
+      $('.demo-escena').scrollIntoView({ block: 'start', behavior: reduzir ? 'auto' : 'smooth' });
+    }));
+    $('.demo-escena').addEventListener('load', invalidar, true);
   }
 
   /* ── Bola disco en contorno: gira con el scroll y se mece como péndulo ── */
@@ -402,7 +414,7 @@
     const caja = $('.chispas');
     let ult = 0, lx = 0, ly = 0;
     addEventListener('pointermove', e => {
-      if (e.pointerType !== 'mouse') return;
+      if (e.pointerType !== 'mouse' || (e.target.closest && e.target.closest('.cine'))) return; // la portada tiene sus propios reflejos
       const t = performance.now();
       if (t - ult < 70 || Math.hypot(e.clientX - lx, e.clientY - ly) < 22) return;
       ult = t; lx = e.clientX; ly = e.clientY;
@@ -414,4 +426,5 @@
       if (caja.childElementCount > 24) caja.firstChild.remove();
     }, { passive: true });
   }
+  window.BRILLA_LISTA = true; // escenas.js solo arranca si la base funcionó
 })();
