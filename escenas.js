@@ -14,7 +14,12 @@
   const CLARO = '#ECE6D3', OSCURO = '#221712', PLATA = '#C0BFB2';
 
   const crear = (tag, clase, html) => { const e = d.createElement(tag); if (clase) e.className = clase; if (html) e.innerHTML = html; return e; };
-  const escena = (nombre, fn) => { try { fn(); } catch (err) { console.warn('Brilla: se omite la escena ' + nombre, err); } };
+  const correr = (nombre, fn) => { try { fn(); } catch (err) { console.warn('Brilla: se omite la escena ' + nombre, err); } };
+  /* Cada escena se prepara en su propia tarea: juntas ocupaban el hilo principal de golpe y en celular
+     retrasaban la respuesta a los toques (TBT). */
+  let cola = Promise.resolve();
+  const ceder = () => new Promise(r => { if (window.scheduler && scheduler.yield) scheduler.yield().then(r); else setTimeout(r); });
+  const escena = (nombre, fn) => { cola = cola.then(ceder).then(() => correr(nombre, fn)); };
   const alVer = (el, fn, opciones = { threshold: .25 }) => {
     const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { io.disconnect(); fn(); } }, opciones);
     io.observe(el);
@@ -74,7 +79,7 @@
     ? `Hola, Brilla Studio. Quiero cotizar la página de mi negocio: «${n}». (Página: Brilla · Tu negocio en portada)`
     : (C.mensajes || {}).negocio;
   let ajustarNombre = () => {};
-  escena('nombre', () => {
+  correr('nombre', () => {
     if (!campo || !comp) return;
     /* texto simple: sin caracteres de control y con longitud limitada */
     const limpiar = v => Array.from(v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim()).slice(0, 28).join('');
@@ -184,11 +189,12 @@
       if (t > 2.4) capa.classList.add('revela');
       requestAnimationFrame(paso);
     };
-    (d.fonts ? d.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(() => {
+    /* en tarea aparte: en el mismo cuadro se sumaba a las medidas de app.js */
+    (d.fonts ? d.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(() => setTimeout(() => {
       if (terminado) return;
       puntos = puntosDeTexto(palco, $$('#h-hero .ln', palco), N);
       requestAnimationFrame(paso);
-    })).catch(terminar);
+    }))).catch(terminar);
   });
 
   /* ════════ 1b · REFLEJOS DE LA PORTADA: siguen al cursor o al dedo, con inercia ════════ */
@@ -595,10 +601,13 @@
     foto.setAttribute('class', 'bola-vuelve'); foto.setAttribute('x', 8); foto.setAttribute('y', 8); foto.setAttribute('width', 184); foto.setAttribute('height', 184);
     if (dibujo) dibujo.appendChild(foto);
     alVer(sec, () => foto.setAttribute('href', 'img/bola.webp'), { rootMargin: '600px 0px' });
-    if (sec.getBoundingClientRect().top < innerHeight) return; /* ya está a la vista: se deja tal cual */
-    sec.classList.add('esperando');
     const mostrar = () => sec.classList.remove('esperando');
-    alVer(esl, () => {
+    /* el observador dice dónde está la sección sin forzar la maquetación; si ya está a la vista, se deja tal cual */
+    const donde = new IntersectionObserver(([e]) => {
+      donde.disconnect();
+      if (e.boundingClientRect.top < innerHeight) return;
+      sec.classList.add('esperando');
+      alVer(esl, () => {
       sec.classList.add('regresa');
       try {
         const c = crear('canvas', 'cierre-reflejos'); c.setAttribute('aria-hidden', 'true'); sec.appendChild(c);
@@ -634,6 +643,8 @@
         requestAnimationFrame(paso);
         setTimeout(mostrar, 3200);
       } catch (err) { mostrar(); }
-    }, { threshold: .6 });
+      }, { threshold: .6 });
+    });
+    donde.observe(sec);
   });
 })();

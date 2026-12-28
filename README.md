@@ -8,6 +8,7 @@ Sitio estático (HTML, CSS y JavaScript, sin dependencias). El scroll reproduce 
 - `escenas.js` · animaciones añadidas (apertura, bola de demos, cierre, etc.); la página funciona sin él
 - `video/` · un video mudo y su póster por demo, para computadora (`-d`) y celular (`-m`)
 - `img/` · capturas, recorridos y miniaturas de las demos
+- `app.min.js`, `escenas.min.js` · lo que carga la página; los genera `build.py`, no se editan a mano
 - `config.js` · WhatsApp, fecha de cierre del precio de lanzamiento y mensajes por botón
 - `assets/frames/` · cuadros del video de portada (escritorio y celular)
 
